@@ -38,6 +38,10 @@ Settings → Dashboards → ⋮ (top right) → **Resources** → **Add Resource
 → URL: `/jira_board_static/jira-board-card.js` → Resource type: **JavaScript
 Module**.
 
+You only add it once: at every start the integration moves that resource
+to the current card version (`?v=` on the URL), so the app doesn't keep an
+old card after an update. Resources defined in YAML are left alone.
+
 ## Setup
 
 You'll need a classic Atlassian API token (**not** an OAuth app token) -

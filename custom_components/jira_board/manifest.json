@@ -3,11 +3,11 @@
   "name": "Jira Board",
   "codeowners": ["@skornehl"],
   "config_flow": true,
-  "dependencies": ["frontend", "http"],
+  "dependencies": ["frontend", "http", "lovelace"],
   "documentation": "https://github.com/skornehl/ha-jira-board",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/skornehl/ha-jira-board/issues",
   "requirements": [],
-  "version": "1.12.9"
+  "version": "1.13.0"
 }
