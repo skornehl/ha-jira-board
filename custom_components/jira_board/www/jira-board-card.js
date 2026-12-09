@@ -48,7 +48,7 @@ class JiraBoardCard extends HTMLElement {
     const saved = this._loadPersisted();
 
     this._groupByEpic = saved?.groupByEpic ?? !!config.group_by_epic;
-    // Accept either `project: "HA"` or `projects: ["HA", "FAM"]` as the
+    // Accept either `project: "HA"` or `projects: ["HA", "OPS"]` as the
     // *default* filter selection - still changeable live via the toolbar
     // dropdown, and remembered from there on (see above). Handy for
     // setting up one dashboard tab per project by giving each tab's card
@@ -1075,8 +1075,8 @@ class JiraBoardCard extends HTMLElement {
       // selected project filter: an Epic only ever exists in one project
       // (its key's own prefix), and Jira flatly rejects creating an issue
       // whose project doesn't match its parent Epic's - so typing a card
-      // into e.g. the "Kids" (FAM-2) lane while the filter happens to be
-      // set to a different project used to silently fail every time.
+      // into an Epic's lane while the filter happens to be set to a
+      // different project used to silently fail every time.
       const payload = {};
       if (epicFilter && epicFilter !== NO_EPIC) {
         payload.epic = epicFilter;

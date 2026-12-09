@@ -3,10 +3,16 @@
     "step": {
       "user": {
         "title": "Set up Jira Board",
+        "description": "Connect a Jira Cloud site with your Atlassian account.",
         "data": {
-          "base_url": "Jira base URL",
+          "base_url": "Jira site URL",
           "email": "Email",
           "api_token": "API token"
+        },
+        "data_description": {
+          "base_url": "The address of your Jira Cloud site, the one ending in .atlassian.net.",
+          "email": "The email address of your Atlassian account.",
+          "api_token": "A classic API token of that account, created at id.atlassian.com under Security > API tokens."
         }
       },
       "projects": {
@@ -14,6 +20,9 @@
         "description": "Which Jira projects should the board track?",
         "data": {
           "projects": "Projects"
+        },
+        "data_description": {
+          "projects": "The board shows the issues of these projects."
         }
       },
       "default_project": {
@@ -21,44 +30,127 @@
         "description": "Which project should new cards created directly on the board land in?",
         "data": {
           "default_project": "Default project"
+        },
+        "data_description": {
+          "default_project": "A card typed on the board becomes an issue in this project unless the board's filter or Epic lane names another one."
+        }
+      },
+      "reauth_confirm": {
+        "title": "New API token",
+        "description": "Jira rejected the API token for {email} on {base_url}. Enter a new one.",
+        "data": {
+          "api_token": "API token"
+        },
+        "data_description": {
+          "api_token": "A classic API token of that account, created at id.atlassian.com under Security > API tokens."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Jira Board",
+        "description": "Enter the API token again, for example after you replaced it. A different site or account needs a new entry.",
+        "data": {
+          "base_url": "Jira site URL",
+          "email": "Email",
+          "api_token": "API token"
+        },
+        "data_description": {
+          "base_url": "The address of your Jira Cloud site, the one ending in .atlassian.net.",
+          "email": "The email address of your Atlassian account.",
+          "api_token": "A classic API token of that account, created at id.atlassian.com under Security > API tokens."
         }
       }
     },
     "error": {
       "invalid_auth": "Login failed - check email/token",
       "cannot_connect": "Could not connect to Jira",
+      "unknown": "Unexpected error, see the log",
       "no_projects_found": "No Jira projects found for this account",
       "no_projects_selected": "Please select at least one project"
     },
     "abort": {
-      "already_configured": "This Jira account is already configured"
+      "already_configured": "This Jira account is already configured",
+      "reauth_successful": "The new API token works.",
+      "reconfigure_successful": "The entry was updated.",
+      "wrong_account": "This site and email are a different account than the entry's. Add them as a new entry instead."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Jira Board – Credentials",
-        "description": "Leave the API token empty to keep the current one.",
-        "data": {
-          "base_url": "Jira base URL",
-          "email": "Email",
-          "api_token": "New API token (optional)"
-        }
-      },
-      "projects": {
         "title": "Jira Board – Change projects",
         "data": {
           "projects": "Projects",
           "default_project": "Default project"
+        },
+        "data_description": {
+          "projects": "The board shows the issues of these projects.",
+          "default_project": "Where a card typed on the board becomes an issue; must be one of the projects above."
         }
       }
     },
     "error": {
-      "invalid_auth": "Login failed - check email/token",
-      "cannot_connect": "Could not connect to Jira",
-      "no_projects_found": "No Jira projects found for this account",
       "no_projects_selected": "Please select at least one project",
       "default_not_in_projects": "The default project must be one of the selected projects"
+    },
+    "abort": {
+      "invalid_auth": "Jira rejected the login. Reconfigure the entry with a new API token first.",
+      "cannot_connect": "Could not connect to Jira",
+      "unknown": "Unexpected error, see the log",
+      "no_projects_found": "No Jira projects found for this account"
+    }
+  },
+  "entity": {
+    "todo": {
+      "to_do": {
+        "name": "To Do"
+      },
+      "in_progress": {
+        "name": "In Progress"
+      },
+      "in_review": {
+        "name": "In Review"
+      },
+      "done": {
+        "name": "Done"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Jira rejected the API token."
+    },
+    "search_failed": {
+      "message": "Searching Jira failed: {error}"
+    },
+    "cannot_connect": {
+      "message": "Could not connect to Jira: {error}"
+    },
+    "invalid_board_entity": {
+      "message": "{entity_id} is not a column of a Jira Board."
+    },
+    "not_loaded": {
+      "message": "No Jira Board is loaded."
+    },
+    "invalid_issue_key": {
+      "message": "\"{issue_key}\" is not a Jira issue key such as HA-42."
+    },
+    "get_issue_failed": {
+      "message": "Could not fetch {issue_key}: {error}"
+    },
+    "update_issue_failed": {
+      "message": "Could not update {issue_key}: {error}"
+    },
+    "add_comment_failed": {
+      "message": "Could not comment on {issue_key}: {error}"
+    },
+    "create_failed": {
+      "message": "Could not create the issue \"{summary}\" in {project}: {error}"
+    },
+    "move_failed": {
+      "message": "Could not move {issue_key} to {column}: {error}"
+    },
+    "move_rejected": {
+      "message": "The Jira workflow does not allow moving {issue_key} to {column}."
     }
   }
 }

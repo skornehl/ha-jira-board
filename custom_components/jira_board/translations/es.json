@@ -3,10 +3,16 @@
     "step": {
       "user": {
         "title": "Configurar Jira Board",
+        "description": "Conecta un sitio de Jira Cloud con tu cuenta de Atlassian.",
         "data": {
-          "base_url": "URL base de Jira",
+          "base_url": "URL del sitio de Jira",
           "email": "Correo electrónico",
           "api_token": "Token de API"
+        },
+        "data_description": {
+          "base_url": "La dirección de tu sitio de Jira Cloud, la que termina en .atlassian.net.",
+          "email": "El correo electrónico de tu cuenta de Atlassian.",
+          "api_token": "Un token de API clásico de esa cuenta, creado en id.atlassian.com en Seguridad > Tokens de API."
         }
       },
       "projects": {
@@ -14,6 +20,9 @@
         "description": "¿Qué proyectos de Jira debe seguir el tablero?",
         "data": {
           "projects": "Proyectos"
+        },
+        "data_description": {
+          "projects": "El tablero muestra las incidencias de estos proyectos."
         }
       },
       "default_project": {
@@ -21,44 +30,127 @@
         "description": "¿En qué proyecto deben crearse las tarjetas nuevas creadas directamente en el tablero?",
         "data": {
           "default_project": "Proyecto predeterminado"
+        },
+        "data_description": {
+          "default_project": "Una tarjeta escrita en el tablero se convierte en una incidencia de este proyecto, salvo que el filtro del tablero o el carril de Epic indiquen otro."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Nuevo token de API",
+        "description": "Jira rechazó el token de API de {email} en {base_url}. Introduce uno nuevo.",
+        "data": {
+          "api_token": "Token de API"
+        },
+        "data_description": {
+          "api_token": "Un token de API clásico de esa cuenta, creado en id.atlassian.com en Seguridad > Tokens de API."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigurar Jira Board",
+        "description": "Introduce de nuevo el token de API, por ejemplo después de reemplazarlo. Otro sitio u otra cuenta necesita una entrada nueva.",
+        "data": {
+          "base_url": "URL del sitio de Jira",
+          "email": "Correo electrónico",
+          "api_token": "Token de API"
+        },
+        "data_description": {
+          "base_url": "La dirección de tu sitio de Jira Cloud, la que termina en .atlassian.net.",
+          "email": "El correo electrónico de tu cuenta de Atlassian.",
+          "api_token": "Un token de API clásico de esa cuenta, creado en id.atlassian.com en Seguridad > Tokens de API."
         }
       }
     },
     "error": {
       "invalid_auth": "Error de inicio de sesión - verifica el correo/token",
       "cannot_connect": "No se pudo conectar con Jira",
+      "unknown": "Error inesperado, consulta el registro",
       "no_projects_found": "No se encontraron proyectos de Jira para esta cuenta",
       "no_projects_selected": "Selecciona al menos un proyecto"
     },
     "abort": {
-      "already_configured": "Esta cuenta de Jira ya está configurada"
+      "already_configured": "Esta cuenta de Jira ya está configurada",
+      "reauth_successful": "El nuevo token de API funciona.",
+      "reconfigure_successful": "La entrada se ha actualizado.",
+      "wrong_account": "Este sitio y correo son otra cuenta distinta de la de la entrada. Añádelos como una entrada nueva."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Jira Board – Credenciales",
-        "description": "Deja el token de API vacío para conservar el actual.",
-        "data": {
-          "base_url": "URL base de Jira",
-          "email": "Correo electrónico",
-          "api_token": "Nuevo token de API (opcional)"
-        }
-      },
-      "projects": {
         "title": "Jira Board – Cambiar proyectos",
         "data": {
           "projects": "Proyectos",
           "default_project": "Proyecto predeterminado"
+        },
+        "data_description": {
+          "projects": "El tablero muestra las incidencias de estos proyectos.",
+          "default_project": "Donde una tarjeta escrita en el tablero se convierte en incidencia; debe ser uno de los proyectos de arriba."
         }
       }
     },
     "error": {
-      "invalid_auth": "Error de inicio de sesión - verifica el correo/token",
-      "cannot_connect": "No se pudo conectar con Jira",
-      "no_projects_found": "No se encontraron proyectos de Jira para esta cuenta",
       "no_projects_selected": "Selecciona al menos un proyecto",
       "default_not_in_projects": "El proyecto predeterminado debe ser uno de los proyectos seleccionados"
+    },
+    "abort": {
+      "invalid_auth": "Jira rechazó el inicio de sesión. Reconfigura primero la entrada con un nuevo token de API.",
+      "cannot_connect": "No se pudo conectar con Jira",
+      "unknown": "Error inesperado, consulta el registro",
+      "no_projects_found": "No se encontraron proyectos de Jira para esta cuenta"
+    }
+  },
+  "entity": {
+    "todo": {
+      "to_do": {
+        "name": "To Do"
+      },
+      "in_progress": {
+        "name": "In Progress"
+      },
+      "in_review": {
+        "name": "In Review"
+      },
+      "done": {
+        "name": "Done"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Jira rechazó el token de API."
+    },
+    "search_failed": {
+      "message": "La búsqueda en Jira falló: {error}"
+    },
+    "cannot_connect": {
+      "message": "No se pudo conectar con Jira: {error}"
+    },
+    "invalid_board_entity": {
+      "message": "{entity_id} no es una columna de un Jira Board."
+    },
+    "not_loaded": {
+      "message": "No hay ningún Jira Board cargado."
+    },
+    "invalid_issue_key": {
+      "message": "«{issue_key}» no es una clave de incidencia de Jira como HA-42."
+    },
+    "get_issue_failed": {
+      "message": "No se pudo obtener {issue_key}: {error}"
+    },
+    "update_issue_failed": {
+      "message": "No se pudo actualizar {issue_key}: {error}"
+    },
+    "add_comment_failed": {
+      "message": "No se pudo comentar en {issue_key}: {error}"
+    },
+    "create_failed": {
+      "message": "No se pudo crear la incidencia «{summary}» en {project}: {error}"
+    },
+    "move_failed": {
+      "message": "No se pudo mover {issue_key} a {column}: {error}"
+    },
+    "move_rejected": {
+      "message": "El flujo de trabajo de Jira no permite mover {issue_key} a {column}."
     }
   }
 }

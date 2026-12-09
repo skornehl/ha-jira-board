@@ -18,7 +18,7 @@ get_issue:
       description: >-
         One of the board's todo.* column entities, so the right configured
         Jira site is used when more than one board is set up. Falls back to
-        the only/first configured board if omitted.
+        the first loaded board if omitted.
       required: false
       selector:
         entity:

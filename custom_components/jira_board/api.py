@@ -8,8 +8,9 @@ integration dependency-free.
 from __future__ import annotations
 
 import base64
+from json import loads as json_loads
 import logging
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from aiohttp import ClientSession, ClientTimeout
 
@@ -18,12 +19,42 @@ _LOGGER = logging.getLogger(__name__)
 TIMEOUT = ClientTimeout(total=20)
 
 
+class Project(TypedDict):
+    """A Jira project as the config and options flows offer it."""
+
+    key: str
+    name: str
+
+
+class Priority(TypedDict):
+    """A priority configured on the Jira site."""
+
+    name: str
+    icon_url: str | None
+    # Added by the coordinator: the icon as a data: URI (see
+    # JiraBoardCoordinator.async_embed_asset).
+    icon_data: NotRequired[str | None]
+
+
+class AssignableUser(TypedDict):
+    """A user that can be assigned to issues of a project."""
+
+    account_id: str
+    name: str | None
+    avatar_url: str | None
+
+
 class JiraApiError(Exception):
     """Raised on any non-2xx response from the Jira REST API."""
 
     def __init__(self, status: int, message: str) -> None:
         super().__init__(f"Jira API error {status}: {message}")
         self.status = status
+
+    @property
+    def auth_failed(self) -> bool:
+        """Whether Jira rejected the email/API token (HTTP 401)."""
+        return self.status == 401
 
 
 class JiraClient:
@@ -57,15 +88,19 @@ class JiraClient:
             if resp.status >= 400:
                 body = await resp.text()
                 raise JiraApiError(resp.status, body[:500])
-            if resp.status == 204 or resp.content_length == 0:
-                return None
-            return await resp.json()
+            # Some writes (transitions, issue updates) answer 204 or an
+            # empty body.
+            raw = await resp.read()
+        if not raw:
+            return None
+        return json_loads(raw)
 
     async def test_auth(self) -> dict[str, Any]:
         """Verify credentials, return the authenticated user's profile."""
-        return await self._request("GET", "/rest/api/3/myself")
+        profile: dict[str, Any] = await self._request("GET", "/rest/api/3/myself")
+        return profile
 
-    async def list_projects(self) -> list[dict[str, str]]:
+    async def list_projects(self) -> list[Project]:
         """List projects visible to this account, for the config flow's picker.
 
         A single page (up to 200) is plenty for how this integration is
@@ -92,14 +127,16 @@ class JiraClient:
         """Run a JQL search, return the raw list of issue dicts."""
         payload = {"jql": jql, "maxResults": max_results, "fields": fields}
         data = await self._request("POST", "/rest/api/3/search/jql", json=payload)
-        return data.get("issues", [])
+        issues: list[dict[str, Any]] = data.get("issues", [])
+        return issues
 
     async def get_transitions(self, issue_key: str) -> list[dict[str, Any]]:
         """List the transitions currently available for an issue."""
         data = await self._request(
             "GET", f"/rest/api/3/issue/{issue_key}/transitions"
         )
-        return data.get("transitions", [])
+        transitions: list[dict[str, Any]] = data.get("transitions", [])
+        return transitions
 
     async def transition_issue(self, issue_key: str, transition_id: str) -> None:
         """Move an issue through the given transition ID."""
@@ -149,25 +186,24 @@ class JiraClient:
         for this (same field a subtask uses for its parent issue), see the
         matching comment in coordinator.py.
         """
-        payload = {
-            "fields": {
-                "project": {"key": project_key},
-                "summary": summary,
-                "issuetype": {"name": issue_type},
-            }
+        fields: dict[str, Any] = {
+            "project": {"key": project_key},
+            "summary": summary,
+            "issuetype": {"name": issue_type},
         }
         if epic_key:
-            payload["fields"]["parent"] = {"key": epic_key}
-        data = await self._request("POST", "/rest/api/3/issue", json=payload)
-        return data["key"]
+            fields["parent"] = {"key": epic_key}
+        data = await self._request("POST", "/rest/api/3/issue", json={"fields": fields})
+        key: str = data["key"]
+        return key
 
-    async def list_assignable_users(self, project_key: str) -> list[dict[str, Any]]:
+    async def list_assignable_users(self, project_key: str) -> list[AssignableUser]:
         """List users assignable to issues in `project_key`, for the
         details popup's edit-mode assignee dropdown. Capped at Jira's
         default maxResults (50) - plenty for how this board is actually
         used (a personal/family site, not an enterprise instance with
         hundreds of members)."""
-        data = await self._request(
+        data: list[dict[str, Any]] = await self._request(
             "GET", f"/rest/api/3/user/assignable/search?project={project_key}"
         )
         return [
@@ -210,16 +246,17 @@ class JiraClient:
                 "comment",
             ]
         )
-        return await self._request(
+        issue: dict[str, Any] = await self._request(
             "GET",
             f"/rest/api/3/issue/{issue_key}?fields={fields}&expand=renderedFields",
         )
+        return issue
 
-    async def list_priorities(self) -> list[dict[str, str]]:
+    async def list_priorities(self) -> list[Priority]:
         """List every priority configured on this Jira site, for the
         details popup's edit-mode priority dropdown (not per-project - a
         plain GET returning the whole array, no pagination)."""
-        data = await self._request("GET", "/rest/api/3/priority")
+        data: list[dict[str, Any]] = await self._request("GET", "/rest/api/3/priority")
         return [{"name": p["name"], "icon_url": p.get("iconUrl")} for p in data]
 
     async def fetch_asset_data_uri(self, url: str) -> str:

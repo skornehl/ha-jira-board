@@ -1,16 +1,30 @@
 """Data update coordinator for the Jira Board integration."""
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
+import logging
+from typing import TypedDict
 
+from aiohttp import ClientError
+
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import JiraApiError, JiraClient
-from .const import COLUMNS, DOMAIN, DONE_RETENTION_DAYS
+from .api import JiraApiError, JiraClient, Priority
+from .const import (
+    COLUMNS,
+    CONF_DEFAULT_PROJECT,
+    CONF_PROJECTS,
+    DEFAULT_SCAN_INTERVAL_SECONDS,
+    DOMAIN,
+    DONE_RETENTION_DAYS,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+type JiraBoardConfigEntry = ConfigEntry[JiraBoardCoordinator]
 
 FIELDS = [
     "summary",
@@ -25,8 +39,35 @@ FIELDS = [
 ]
 EPIC_FIELDS = ["summary"]
 
+# Network errors besides an error answer from Jira.
+REQUEST_ERRORS = (ClientError, TimeoutError)
 
-class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
+
+class Epic(TypedDict):
+    """An Epic of the tracked projects (see JiraBoardCoordinator.all_epics)."""
+
+    key: str
+    name: str
+    project: str
+
+
+class BoardIssue(TypedDict):
+    """One card on the board, as the todo entities hand it to the card."""
+
+    key: str
+    summary: str
+    project: str
+    epic_key: str | None
+    epic_name: str | None
+    priority: str | None
+    priority_icon: str | None
+    due_date: str | None
+    assignee_name: str | None
+    assignee_avatar: str | None
+    labels: list[str]
+
+
+class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[BoardIssue]]]):
     """Polls Jira and exposes issues grouped by board column (status name).
 
     `data` is a dict: {column_name: [{"key": ..., "summary": ..., "project": ...}, ...]}
@@ -37,28 +78,26 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
     Jira's index catches up.
     """
 
+    config_entry: JiraBoardConfigEntry
+
     def __init__(
         self,
         hass: HomeAssistant,
+        entry: JiraBoardConfigEntry,
         client: JiraClient,
-        projects: list[str],
-        default_project: str,
-        scan_interval: int,
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(seconds=scan_interval),
+            update_interval=timedelta(seconds=DEFAULT_SCAN_INTERVAL_SECONDS),
         )
         self.client = client
-        self.projects = projects
-        # Single source of truth for which project a brand-new card lands
-        # in - todo.py reads it from here rather than the config entry
-        # directly, so it stays correct whether it came from the entry's
-        # `data` (initial setup) or `options` (changed later via the
-        # options flow) without duplicating that resolution logic.
-        self.default_project = default_project
+        # Tracked projects and the project a brand-new card lands in, from
+        # the entry's options (the options flow reloads the entry).
+        self.projects: list[str] = list(entry.options[CONF_PROJECTS])
+        self.default_project: str = entry.options[CONF_DEFAULT_PROJECT]
         # issue_key -> column name we just forced it into locally
         self.just_moved: dict[str, str] = {}
         # Epics for the configured projects, *including* ones with zero
@@ -68,7 +107,7 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
         # never get a lane in "Group by Epic" view. Fetched separately
         # since search/jql has no "give me every parent of these issues,
         # even absent ones" mode. [{"key": ..., "name": ..., "project": ...}]
-        self.all_epics: list[dict] = []
+        self.all_epics: list[Epic] = []
         # This Jira site's configured priorities, for the details popup's
         # edit-mode priority dropdown - site-wide and effectively static,
         # but fetched on the same poll as everything else rather than
@@ -76,8 +115,8 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
         # keep it correct without a separate refresh path, and cheap
         # enough (one tiny request) not to matter.
         # [{"name": ..., "icon_url": ..., "icon_data": ...}]
-        self.all_priorities: list[dict] = []
-        # url -> already-fetched data: URI - see _embed_asset. Shared by
+        self.all_priorities: list[Priority] = []
+        # url -> already-fetched data: URI - see async_embed_asset. Shared by
         # priority icons and assignee avatars; kept across polls rather
         # than re-fetched every scan_interval since both are effectively
         # static per URL (a priority's icon never changes; a person's
@@ -109,11 +148,27 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
             "ORDER BY key ASC"
         )
 
-    async def _async_update_data(self) -> dict[str, list[dict]]:
+    async def _async_update_data(self) -> dict[str, list[BoardIssue]]:
         try:
             issues = await self.client.search_issues(self._jql(), FIELDS)
         except JiraApiError as err:
-            raise UpdateFailed(f"Jira search failed: {err}") from err
+            if err.auth_failed:
+                # Starts the reauth flow (a new API token).
+                raise ConfigEntryAuthFailed(
+                    translation_domain=DOMAIN,
+                    translation_key="auth_failed",
+                ) from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="search_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        except REQUEST_ERRORS as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="cannot_connect",
+                translation_placeholders={"error": str(err) or type(err).__name__},
+            ) from err
 
         try:
             epic_issues = await self.client.search_issues(self._epic_jql(), EPIC_FIELDS)
@@ -125,7 +180,7 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
                 }
                 for e in epic_issues
             ]
-        except JiraApiError as err:
+        except (JiraApiError, *REQUEST_ERRORS) as err:
             # Not fatal for the board itself (columns/cards still work) -
             # "Group by Epic" just temporarily falls back to only the
             # epics inferable from items on screen, same as before this
@@ -136,7 +191,7 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
             self.all_priorities = await self._embed_priority_icons(
                 await self.client.list_priorities()
             )
-        except JiraApiError as err:
+        except (JiraApiError, *REQUEST_ERRORS) as err:
             # Same non-fatal handling as Epics above - the edit popup's
             # priority dropdown just temporarily falls back to whatever
             # it fetched last time (or the issue's own current value).
@@ -148,18 +203,18 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
         # Pre-embed each *distinct* assignee avatar once (not per-issue -
         # a handful of people can easily be assigned dozens of issues
         # between them), same batching idea as priorities above.
-        avatar_urls = {
+        avatar_urls: set[str | None] = {
             ((issue["fields"].get("assignee") or {}).get("avatarUrls") or {}).get("48x48")
             for issue in issues
         }
         avatar_urls.discard(None)
-        avatar_data_by_url = {url: await self._embed_asset(url) for url in avatar_urls}
+        avatar_data_by_url = {url: await self.async_embed_asset(url) for url in avatar_urls}
 
         # A Subtask's `parent` is its Story/Task, not the Epic - team-
         # managed projects have no separate "Epic Link" field, hierarchy
         # is entirely `parent` chained (Epic -> Story/Task -> Subtask), so
         # a Subtask's Epic is its *grandparent*. Without this, any project
-        # that actually uses Subtasks (e.g. HA/"Heimnetz") had every one of
+        # that actually uses Subtasks had every one of
         # them silently drop into "Kein Epic" despite visibly having one in
         # Jira - found 2026-09-15. Batch-resolve every non-Epic parent's
         # own parent once (one extra request per poll, not per issue).
@@ -182,19 +237,20 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
                             grandparent["key"],
                             grandparent["fields"]["summary"],
                         )
-            except JiraApiError as err:
+            except (JiraApiError, *REQUEST_ERRORS) as err:
                 # Not fatal - those Subtasks just fall back to "Kein Epic"
                 # this poll, same as before this fix existed.
                 _LOGGER.warning(
                     "Could not resolve Subtasks' Epics via their parent Story/Task: %s", err
                 )
 
-        by_column: dict[str, list[dict]] = {c: [] for c in COLUMNS}
-        seen: set[str] = set()
+        by_column: dict[str, list[BoardIssue]] = {c: [] for c in COLUMNS}
+        # issue key -> status Jira reports now
+        jira_status: dict[str, str] = {}
         for issue in issues:
             key = issue["key"]
-            seen.add(key)
             status = issue["fields"]["status"]["name"]
+            jira_status[key] = status
             # Honor a just-applied local move even if Jira's search index is
             # a beat behind and still reports the old status.
             column = self.just_moved.get(key, status)
@@ -241,9 +297,11 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
                     "epic_name": epic_name,
                     "priority": priority_name,
                     # Embedded data: URI (falls back to the plain hotlink
-                    # URL if embedding it failed) - see _embed_asset for
+                    # URL if embedding it failed) - see async_embed_asset for
                     # why this isn't simply priority["iconUrl"] anymore.
-                    "priority_icon": priority_icon_by_name.get(priority_name),
+                    "priority_icon": (
+                        priority_icon_by_name.get(priority_name) if priority_name else None
+                    ),
                     # Plain "YYYY-MM-DD", no time component - Jira's duedate
                     # field is a date, not a datetime.
                     "due_date": issue["fields"].get("duedate"),
@@ -255,13 +313,13 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
 
         # Clear just_moved entries once Jira's own data confirms the move
         # (or the issue vanished, e.g. deleted upstream).
-        for key in list(self.just_moved):
-            if key not in seen or self.just_moved[key] == self._status_of(issues, key):
-                self.just_moved.pop(key, None)
+        for key, column in list(self.just_moved.items()):
+            if jira_status.get(key, column) == column:
+                del self.just_moved[key]
 
         return by_column
 
-    async def _embed_asset(self, url: str | None) -> str | None:
+    async def async_embed_asset(self, url: str | None) -> str | None:
         """Fetch `url` (a priority icon, an assignee's avatar, ...) once
         and return it as a `data:` URI the frontend can embed directly,
         instead of the browser hotlinking it.
@@ -284,24 +342,17 @@ class JiraBoardCoordinator(DataUpdateCoordinator[dict[str, list[dict]]]):
         if url not in self._asset_cache:
             try:
                 self._asset_cache[url] = await self.client.fetch_asset_data_uri(url)
-            except JiraApiError as err:
+            except (JiraApiError, *REQUEST_ERRORS) as err:
                 _LOGGER.debug("Could not embed asset %s, falling back to hotlink: %s", url, err)
                 return url
         return self._asset_cache[url]
 
-    async def _embed_priority_icons(self, priorities: list[dict]) -> list[dict]:
-        """Add `icon_data` (see _embed_asset) to each priority."""
+    async def _embed_priority_icons(self, priorities: list[Priority]) -> list[Priority]:
+        """Add `icon_data` (see async_embed_asset) to each priority."""
         for p in priorities:
             if p.get("icon_url"):
-                p["icon_data"] = await self._embed_asset(p["icon_url"])
+                p["icon_data"] = await self.async_embed_asset(p["icon_url"])
         return priorities
-
-    @staticmethod
-    def _status_of(issues: list[dict], key: str) -> str | None:
-        for issue in issues:
-            if issue["key"] == key:
-                return issue["fields"]["status"]["name"]
-        return None
 
     def note_local_move(self, issue_key: str, column: str) -> None:
         """Record that we just moved `issue_key` to `column` locally."""

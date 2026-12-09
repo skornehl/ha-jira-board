@@ -1,0 +1,129 @@
+rules:
+  # Bronze
+  action-setup:
+    status: done
+    comment: >-
+      get_issue, update_issue and add_comment are registered in async_setup;
+      without a loaded board they raise ServiceValidationError.
+  appropriate-polling:
+    status: done
+    comment: >-
+      One coordinator per entry polls every 120 seconds (2-4 small requests);
+      icons and avatars are cached.
+  brands:
+    status: done
+    comment: Local brand image in brand/icon.png.
+  common-modules:
+    status: done
+    comment: >-
+      Coordinator in coordinator.py, actions in services.py. The todo platform
+      has a single entity class, so there is no entity.py.
+  config-flow: done
+  config-flow-test-coverage:
+    status: done
+    comment: >-
+      100 % for config_flow.py: user steps, reauth, reconfigure and options,
+      each error with recovery; the happy path checks the unique ID.
+  dependency-transparency:
+    status: exempt
+    comment: >-
+      No external requirements; the Jira REST client (api.py) is part of the
+      integration.
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no triggers; automations use its todo entities.
+  entity-event-setup:
+    status: exempt
+    comment: Entities only read coordinator data and subscribe to no events.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup:
+    status: done
+    comment: >-
+      The first refresh runs before the platforms; a rejected API token
+      raises ConfigEntryAuthFailed, other errors ConfigEntryNotReady.
+  unique-config-entry:
+    status: done
+    comment: Unique ID is the normalised site URL and account email.
+
+  # Silver
+  action-exceptions:
+    status: done
+    comment: >-
+      Jira and network errors raise HomeAssistantError, an invalid issue key or
+      board entity ServiceValidationError; the todo actions raise when Jira or
+      its workflow refuses a move or a new issue.
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: Handled by the coordinator.
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage: done
+
+  # Gold
+  devices:
+    status: done
+    comment: One service device per entry (Jira site and account).
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: Jira Cloud is a cloud service and cannot be discovered.
+  discovery-update-info:
+    status: exempt
+    comment: Jira Cloud is a cloud service and cannot be discovered.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices:
+    status: exempt
+    comment: The integration connects a cloud service, no physical devices.
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Each entry has a single, static service device.
+  entity-category:
+    status: exempt
+    comment: The four column entities are all primary entities.
+  entity-device-class:
+    status: exempt
+    comment: The todo platform has no device classes.
+  entity-disabled-by-default:
+    status: exempt
+    comment: The board card needs all four columns; none is noisy.
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues:
+    status: exempt
+    comment: >-
+      A rejected API token starts the reauth flow; there is no other problem
+      the user could fix.
+  stale-devices:
+    status: exempt
+    comment: Each entry has a single, static service device.
+
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: >-
+      No external requirements; the bundled client in api.py is async with
+      aiohttp anyway.
+  inject-websession: done
+  strict-typing: done
