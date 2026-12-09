@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import voluptuous as vol
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.const import LOVELACE_DATA
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
@@ -88,6 +91,8 @@ ADD_COMMENT_SCHEMA = vol.Schema(
 # serving a stale cached copy despite cache_headers=False below (that flag
 # only affects HA's own response headers, not whatever caching heuristics
 # the browser decides to apply on its own).
+# A dashboard resource for the card (see README, Companion App) is moved to
+# the new version at setup as well.
 CARD_VERSION = "25"
 CARD_URL_PATH = f"/{DOMAIN}_static/jira-board-card.js"
 
@@ -145,6 +150,36 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
         [StaticPathConfig(CARD_URL_PATH, str(www_dir / "jira-board-card.js"), cache_headers=False)]
     )
     add_extra_js_url(hass, f"{CARD_URL_PATH}?v={CARD_VERSION}")
+    await _async_update_card_resource(hass)
+
+
+async def _async_update_card_resource(hass: HomeAssistant) -> None:
+    """Keep a dashboard resource for the card on the current CARD_VERSION.
+
+    The Companion App doesn't load add_extra_js_url, so the README has users
+    add the card as a dashboard resource. Unless that URL changes with the
+    card too, the app keeps the old card from its cache. Only resources kept
+    in storage are changed; YAML resources stay as written.
+    """
+    lovelace = hass.data.get(LOVELACE_DATA)
+    if lovelace is None or not isinstance(lovelace.resources, ResourceStorageCollection):
+        return
+    resources = lovelace.resources
+    # Loads the resources from storage if nothing has so far.
+    await resources.async_get_info()
+    for item in resources.async_items():
+        parts = urlsplit(item.get("url", ""))
+        if parts.path != CARD_URL_PATH:
+            continue
+        url = urlunsplit(parts._replace(query=f"v={CARD_VERSION}"))
+        if url == item["url"]:
+            continue
+        try:
+            await resources.async_update_item(item["id"], {"url": url})
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not update the dashboard resource %s: %s", item["url"], err)
+            continue
+        _LOGGER.info("Dashboard resource for the card now loads %s", url)
 
 
 async def _async_register_services(hass: HomeAssistant) -> None:
