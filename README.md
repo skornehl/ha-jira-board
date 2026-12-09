@@ -6,16 +6,31 @@
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-jira-board/validate.yml?branch=master&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-jira-board/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/skornehl/ha-jira-board?style=for-the-badge&color=9333EA)](LICENSE)
 
-A live, drag-and-drop Kanban board for your Jira issues, right inside Home
-Assistant - and it's a genuine **two-way sync**: dragging a card between
-columns really transitions the underlying Jira issue via the REST API, it's
-not a one-off import.
+[Jira](https://www.atlassian.com/software/jira) is Atlassian's issue and
+project tracker. This integration connects a **Jira Cloud** site (the
+`*.atlassian.net` kind; Jira Server and Data Center are not supported) to
+Home Assistant.
+
+It gives you a live, drag-and-drop Kanban board for your Jira issues, right
+inside Home Assistant - and it's a genuine **two-way sync**: dragging a card
+between columns really transitions the underlying Jira issue via the REST
+API, it's not a one-off import.
 
 Each board column (`To Do` / `In Progress` / `In Review` / `Done`) is a
 native `todo.*` entity, plus a small bundled Lovelace card
 (`custom:jira-board-card`) that renders them as a real drag-and-drop board.
 The card ships inside the integration and registers itself automatically
 for browser use - no manual Lovelace resource needed there.
+
+## Use cases
+
+- A wall tablet or dashboard tab that shows what's in progress at home or in
+  a small team, where you can also drag cards along instead of opening Jira.
+- Household or home-lab chores tracked in Jira, shown next to the rest of
+  your home, with a new card typed straight into the board.
+- Automations on the board: a notification when something lands in
+  `In Review`, or a morning summary of what's still open (see
+  [Examples](#examples)).
 
 ## Installation (HACS)
 
@@ -49,41 +64,124 @@ create one at <https://id.atlassian.com/manage-profile/security/api-tokens>.
 
 The config flow is three steps:
 
-1. **Credentials** - Jira base URL (e.g. `https://yourcompany.atlassian.net`),
-   your Atlassian account email, and the API token from the link above.
+1. **Credentials**
+   - **Jira site URL**: the address of your site, e.g.
+     `https://your-site.atlassian.net`.
+   - **Email**: the email address of your Atlassian account.
+   - **API token**: the token from the link above.
 2. **Projects** - a multi-select list of every project your account can see,
    fetched live from Jira (nothing to type/guess) - pick which ones the
    board should pull issues from.
 3. **Default project** - which of the projects picked in step 2 a *brand
    new* card typed directly on the board gets created in.
 
-To change the tracked projects, the default project, or **rotate the API
-token**, use the integration's **Configure** button (Settings → Devices &
-Services → Jira Board → Configure) - two steps: credentials (leave the
-token field blank to keep the current one), then the same live project
-picker as initial setup. Takes effect immediately, no restart or
-re-adding needed.
+One entry is one site and account; add the integration again for another.
+
+### Changing it later
+
+- **Projects and default project**: the integration's **Configure** button
+  (Settings → Devices & Services → Jira Board → Configure). The same live
+  project picker as in the setup; the board reloads right away.
+- **API token**: when Jira rejects the token, Home Assistant asks for a new
+  one (a "Reauthenticate" notice on the integration). To replace it before
+  that, use **Reconfigure** from the entry's ⋮ menu. The site and email can
+  only change in spelling there: a different site or account is a new entry.
+
+## Entities
+
+Each entry creates one service device, named after the entry ("Jira Board"),
+with four `todo` entities, one per column:
+
+| Entity | Column (Jira status) |
+|---|---|
+| `todo.jira_board_to_do` | `To Do`, plus every issue whose status isn't one of the other columns |
+| `todo.jira_board_in_progress` | `In Progress` |
+| `todo.jira_board_in_review` | `In Review` |
+| `todo.jira_board_done` | `Done` (resolved in the last 14 days) |
+
+Entries set up with version 1.13 or older keep their entity IDs `todo.to_do`,
+`todo.in_progress`, `todo.in_review` and `todo.done`; rename them in the
+entity settings if you like.
+
+The state of each entity is the number of open items in it. Each item is
+one issue, its text `KEY  summary` (e.g. `HA-12  Fix the thing`); the item's
+description is a small JSON object with the project, Epic, priority, due
+date, assignee and labels, which the card reads. Each entity also carries
+the attributes `all_epics` (the Epics of the tracked projects) and
+`all_priorities` (the site's priorities, icons included) for the card; they
+are not written to the recorder.
+
+## Actions
+
+The card's detail popup uses these actions; you can call them from scripts
+and automations too. `issue_key` is an issue key such as `HA-42`; anything
+else is rejected. `board_entity_id` is optional: one of the board's `todo`
+entities, to pick the entry when you have more than one (without it, the
+first loaded entry is used).
+
+### `jira_board.get_issue`
+
+Returns the details of one issue (call it with a response variable):
+summary, status, type, project, assignee, reporter, priority, labels, due
+date, created/updated dates, description and comments as HTML, a link to
+the issue, and the users that can be assigned.
+
+| Field | Required | Description |
+|---|---|---|
+| `issue_key` | yes | The issue, e.g. `HA-42`. |
+| `board_entity_id` | no | See above. |
+
+### `jira_board.update_issue`
+
+Overwrites fields of one issue. Fields you leave out stay as they are.
+
+| Field | Required | Description |
+|---|---|---|
+| `issue_key` | yes | The issue, e.g. `HA-42`. |
+| `board_entity_id` | no | See above. |
+| `summary` | yes | The new summary. |
+| `description` | no | The new description as plain text (one paragraph per line); `""` clears it. Rich formatting in Jira is replaced. |
+| `priority` | no | A priority name of the site, e.g. `Medium`. |
+| `due_date` | no | `YYYY-MM-DD`; `""` clears it. |
+| `assignee_account_id` | no | The Atlassian account ID of the new assignee; `""` unassigns. |
+| `labels` | no | The full list of labels; `[]` removes all. |
+
+### `jira_board.add_comment`
+
+| Field | Required | Description |
+|---|---|---|
+| `issue_key` | yes | The issue, e.g. `HA-42`. |
+| `board_entity_id` | no | See above. |
+| `comment` | yes | The comment as plain text. |
+
+The standard `todo` actions work on the columns as well: `todo.add_item`
+creates an issue (or moves one, see [How the sync works](#how-the-sync-works)),
+and `todo.update_item` with `status: completed` moves an issue to `Done`.
+When Jira refuses a move or a new issue, the action fails with the reason.
 
 ## Adding the board to a dashboard
 
 ```yaml
 type: custom:jira-board-card
 columns:
-  - entity: todo.to_do
+  - entity: todo.jira_board_to_do
     title: To Do
-  - entity: todo.in_progress
+  - entity: todo.jira_board_in_progress
     title: In Progress
-  - entity: todo.in_review
+  - entity: todo.jira_board_in_review
     title: In Review
-  - entity: todo.done
+  - entity: todo.jira_board_done
     title: Done
 # Optional:
 group_by_epic: false        # start grouped into swim lanes, one per Epic
 project: HA                 # default filter - handy for one dashboard tab per project
-# projects: [HA, FAM]        # (or a fixed set instead of a single default)
+# projects: [HA, OPS]        # (or a fixed set instead of a single default)
 card_id: my-board            # explicit key for the persisted UI state (see below);
                               # auto-derived from columns/project if omitted
 ```
+
+Use your own entity IDs (Settings → Entities); entries from 1.13 or older have
+`todo.to_do` and so on.
 
 ### Multiple boards (one dashboard tab each)
 
@@ -96,33 +194,33 @@ per project:
 
 ```yaml
 views:
-  - title: Haus & Garten
-    path: hug
+  - title: House
+    path: house
     icon: mdi:home-outline
     panel: true
     cards:
       - type: custom:jira-board-card
-        card_id: board-hug
-        project: HUG
+        card_id: board-house
+        project: HOUSE
         columns: &columns
-          - entity: todo.to_do
+          - entity: todo.jira_board_to_do
             title: To Do
-          - entity: todo.in_progress
+          - entity: todo.jira_board_in_progress
             title: In Progress
-          - entity: todo.in_review
+          - entity: todo.jira_board_in_review
             title: In Review
-          - entity: todo.done
+          - entity: todo.jira_board_done
             title: Done
-  - title: Familie
-    path: fam
-    icon: mdi:account-group-outline
+  - title: Operations
+    path: ops
+    icon: mdi:cog-outline
     panel: true
     cards:
       - type: custom:jira-board-card
-        card_id: board-fam
-        project: FAM
+        card_id: board-ops
+        project: OPS
         columns: *columns
-  - title: Heimnetz
+  - title: Network
     path: ha
     icon: mdi:router-wireless
     panel: true
@@ -217,11 +315,71 @@ otherwise; each board's own `.board { overflow-x: auto }` keeps a
   instead of landing in "Kein Epic" - typed in the ungrouped view or in
   the "Kein Epic" lane itself, it's created without one, same as before.
 
+## Examples
+
+Notify when a card lands in review:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: todo.jira_board_in_review
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.state | int(0) > trigger.from_state.state | int(0) }}"
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      message: "{{ trigger.to_state.state }} Jira issue(s) waiting for review"
+```
+
+A morning summary of the open cards:
+
+```yaml
+triggers:
+  - trigger: time
+    at: "07:30:00"
+actions:
+  - action: todo.get_items
+    target:
+      entity_id: todo.jira_board_to_do
+    data:
+      status: needs_action
+    response_variable: open
+  - action: notify.mobile_app_phone
+    data:
+      message: >-
+        {{ open['todo.jira_board_to_do']['items'] | map(attribute='summary') | join(', ') }}
+```
+
+Add an issue from a script, e.g. behind a button:
+
+```yaml
+action: todo.add_item
+target:
+  entity_id: todo.jira_board_to_do
+data:
+  item: Replace the water filter
+  description: HA   # project key; without it the default project
+```
+
+Comment on an issue:
+
+```yaml
+action: jira_board.add_comment
+data:
+  issue_key: HA-42
+  comment: Done from Home Assistant
+```
+
 ## How the sync works
 
-- **Poll → board**: every `scan_interval` seconds (default 120), the
-  integration runs one JQL search across your configured projects and
-  rebuilds each column's item list from the issues' current status.
+- **Poll → board**: every 120 seconds the integration runs one JQL search
+  across your configured projects and rebuilds each column's item list from
+  the issues' current status. The Epics and the site's priorities are
+  fetched on the same poll. After a change from Home Assistant (a move, a
+  new card, an edit in the popup) it polls right away. If Jira can't be
+  reached, the four entities become unavailable until the next successful
+  poll; if Jira rejects the API token, Home Assistant asks for a new one.
 - **Board → Jira**: dragging a card is implemented as removing it from the
   source column's `todo` list and re-adding it to the target column's list.
   The integration recognises this because every card's visible text is
@@ -236,6 +394,9 @@ otherwise; each board's own `.board { overflow-x: auto }` keeps a
   `default_project` if the filter is on "Alle"/"All".
 - **Checking a card off**: marking an item complete (the checkbox, not a
   drag) transitions the issue straight to `Done`.
+- **Refused moves**: if the workflow doesn't allow a move, the action fails
+  with that reason (the frontend shows it) and the card goes back to the
+  column Jira has it in.
 - **Deleting a card**: intentionally a no-op against Jira. A drag-move is
   implemented as delete-then-create with no reliable way to tell that apart
   from someone removing a card outright, and auto-closing an issue on a
@@ -274,6 +435,35 @@ currently a fork-it-yourself change, not a config option.
 - The integration icon (`brand/icon.png`) shows on Home Assistant 2026.3
   and newer. Older versions (down to the minimum 2026.1) work the same but
   show the generic placeholder icon.
+
+## Troubleshooting
+
+- **"Configuration error" on the card in the Companion App**: add the card as
+  a dashboard resource, see
+  [above](#configuration-error-in-the-companion-app).
+- **"Reauthenticate" on the integration**: Jira rejected the API token
+  (revoked or expired). Create a new token and enter it there. If Jira keeps
+  refusing a correct token, log in to the site once in a browser: after
+  several failed logins Atlassian asks for a CAPTCHA and blocks API logins
+  until then.
+- **A card snaps back after a drag**: the project's workflow has no
+  transition from the card's status to that column. The error message says
+  so; move it in steps Jira allows, or adjust the workflow.
+- **Something else**: download the diagnostics (Settings → Devices &
+  Services → Jira Board → ⋮ → Download diagnostics). They contain the
+  settings and counts, no token, site, email or issue content.
+
+## Removal
+
+1. Remove the card (`custom:jira-board-card`) from your dashboards and, if
+   you added it, the dashboard resource `/jira_board_static/jira-board-card.js`
+   (Settings → Dashboards → ⋮ → Resources).
+2. Settings → Devices & Services → Jira Board → ⋮ → **Delete**.
+3. Uninstall it in HACS and restart Home Assistant (until then the card's
+   file is still served).
+4. Revoke the API token at
+   <https://id.atlassian.com/manage-profile/security/api-tokens> if you don't
+   use it elsewhere.
 
 ## License
 
