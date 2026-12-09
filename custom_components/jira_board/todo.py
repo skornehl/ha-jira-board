@@ -27,45 +27,46 @@ from __future__ import annotations
 import json
 import logging
 import re
+from typing import Any
 
-from homeassistant.components.todo import (
-    TodoItem,
-    TodoItemStatus,
-    TodoListEntity,
-    TodoListEntityFeature,
-)
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.todo import TodoItem, TodoListEntity
+from homeassistant.components.todo.const import TodoItemStatus, TodoListEntityFeature
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import JiraApiError
-from .const import COLUMNS, COLUMN_SLUGS, DOMAIN
-from .coordinator import JiraBoardCoordinator
+from .const import COLUMN_SLUGS, COLUMNS, DOMAIN
+from .coordinator import JiraBoardConfigEntry, JiraBoardCoordinator
+from .helpers import async_call_jira
 
 _LOGGER = logging.getLogger(__name__)
 
+# Writes go to Jira one at a time.
+PARALLEL_UPDATES = 1
+
 # Matches the "KEY  " prefix this integration writes at the start of every
-# card summary, e.g. "HUG-38  Bidet" -> key="HUG-38".
+# card summary, e.g. "HA-38  Replace the filter" -> key="HA-38".
 _KEY_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9]*-\d+)\s+")
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: JiraBoardConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coordinator: JiraBoardCoordinator = hass.data[DOMAIN][entry.entry_id]
-    # default_project is read from the coordinator (not entry.data directly)
-    # since it may have been changed later via the options flow - see
-    # __init__.py's data/options resolution.
-    async_add_entities(
-        JiraBoardColumn(coordinator, entry.entry_id, column) for column in COLUMNS
-    )
+    coordinator = entry.runtime_data
+    async_add_entities(JiraBoardColumn(coordinator, entry, column) for column in COLUMNS)
 
 
 class JiraBoardColumn(CoordinatorEntity[JiraBoardCoordinator], TodoListEntity):
     """One Kanban column (= one Jira status) as a todo list."""
 
     _attr_has_entity_name = True
+    # Big (priority icons as data: URIs) and only needed by the card, not in
+    # the history.
+    _unrecorded_attributes = frozenset({"all_epics", "all_priorities"})
     _attr_supported_features = (
         TodoListEntityFeature.CREATE_TODO_ITEM
         | TodoListEntityFeature.DELETE_TODO_ITEM
@@ -81,17 +82,25 @@ class JiraBoardColumn(CoordinatorEntity[JiraBoardCoordinator], TodoListEntity):
     def __init__(
         self,
         coordinator: JiraBoardCoordinator,
-        entry_id: str,
+        entry: JiraBoardConfigEntry,
         column: str,
     ) -> None:
         super().__init__(coordinator)
         self._column = column
-        self._attr_unique_id = f"{entry_id}_{COLUMN_SLUGS[column]}"
-        self._attr_name = column
-        self._attr_icon = "mdi:card-multiple-outline"
+        self._attr_unique_id = f"{entry.entry_id}_{COLUMN_SLUGS[column]}"
+        self._attr_translation_key = COLUMN_SLUGS[column]
+        # One service device per entry (Jira site and account).
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=entry.title,
+            manufacturer="Atlassian",
+            model="Jira Cloud",
+            entry_type=DeviceEntryType.SERVICE,
+            configuration_url=coordinator.client.base_url,
+        )
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         # Rides along on every column entity (cheap, small list) so the
         # card can read it off whichever configured column it likes - see
         # jira-board-card.js's "Group by Epic" lanes for why this exists:
@@ -157,17 +166,7 @@ class JiraBoardColumn(CoordinatorEntity[JiraBoardCoordinator], TodoListEntity):
             # Known issue reappearing (by its "KEY  text" prefix) in a
             # different column -> this is a drag-move. Transition the real
             # Jira issue to match.
-            moved = await client.transition_to_status(key, self._column)
-            if not moved:
-                _LOGGER.warning(
-                    "Jira workflow rejected moving %s to '%s' - reverting on next refresh",
-                    key,
-                    self._column,
-                )
-                await self.coordinator.async_request_refresh()
-                return
-            self.coordinator.note_local_move(key, self._column)
-            await self.coordinator.async_request_refresh()
+            await self._async_move(key, self._column)
             return
 
         if key and self._column in existing_columns:
@@ -186,20 +185,21 @@ class JiraBoardColumn(CoordinatorEntity[JiraBoardCoordinator], TodoListEntity):
         # driving todo.add_item directly), or a JSON blob
         # `{"project": ..., "epic": ...}` (current card.js).
         target_project = self.coordinator.default_project
-        epic_key = None
+        epic_key: str | None = None
         if item.description:
             try:
                 payload = json.loads(item.description)
                 if not isinstance(payload, dict):
                     raise ValueError
-            except (json.JSONDecodeError, ValueError):
+            except ValueError:  # json.JSONDecodeError is a ValueError
                 payload = {"project": item.description}
             if payload.get("project") in self.coordinator.projects:
                 target_project = payload["project"]
-            epic_key = payload.get("epic")
+            epic = payload.get("epic")
+            epic_key = epic if isinstance(epic, str) and epic else None
             if epic_key:
                 # An Epic only ever exists in one project (its key's own
-                # prefix, e.g. "FAM-2" -> "FAM") - Jira flatly rejects
+                # prefix, e.g. "HA-2" -> "HA") - Jira flatly rejects
                 # creating an issue whose project doesn't match its
                 # parent Epic's project ("must be created in the same
                 # project as the parent"). Typing a card inside a
@@ -208,30 +208,57 @@ class JiraBoardColumn(CoordinatorEntity[JiraBoardCoordinator], TodoListEntity):
                 # filter happens to be set to - trust the Epic over
                 # `payload["project"]`/default_project whenever they
                 # disagree, rather than let the whole create fail
-                # (found via the "Kids"/FAM-2 epic, 2026-09-15: the
-                # project filter/default was on a different project,
-                # so every card typed into that lane silently failed).
+                # (found 2026-09-15: with the project filter/default on
+                # a different project, every card typed into an Epic's
+                # lane silently failed).
                 epic_project = epic_key.split("-")[0]
                 if epic_project in self.coordinator.projects:
                     target_project = epic_project
-        try:
-            new_key = await client.create_issue(target_project, summary, epic_key=epic_key)
-        except JiraApiError as err:
-            _LOGGER.error("Could not create Jira issue for '%s': %s", summary, err)
+        new_key = await async_call_jira(
+            client.create_issue(target_project, summary, epic_key=epic_key),
+            "create_failed",
+            summary=summary,
+            project=target_project,
+        )
+        if self._column == COLUMNS[0]:
+            self.coordinator.note_local_move(new_key, self._column)
+            await self.coordinator.async_request_refresh()
             return
-        if self._column != COLUMNS[0]:
-            await client.transition_to_status(new_key, self._column)
-        self.coordinator.note_local_move(new_key, self._column)
-        await self.coordinator.async_request_refresh()
+        # The issue exists now; if the transition fails it stays in the
+        # first column, which the error says.
+        await self._async_move(new_key, self._column)
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
         # Only an explicit checkbox-complete is unambiguous enough to act
         # on; summary/description edits aren't synced back in this version.
         if item.uid and item.status == TodoItemStatus.COMPLETED:
-            client = self.coordinator.client
-            if await client.transition_to_status(item.uid, "Done"):
-                self.coordinator.note_local_move(item.uid, "Done")
-                await self.coordinator.async_request_refresh()
+            await self._async_move(item.uid, "Done")
+
+    async def _async_move(self, key: str, column: str) -> None:
+        """Transition the issue to the column's status, then refresh the board.
+
+        Raises when Jira fails or its workflow refuses the move; the refresh
+        puts the card back where Jira has it.
+        """
+        try:
+            moved = await async_call_jira(
+                self.coordinator.client.transition_to_status(key, column),
+                "move_failed",
+                issue_key=key,
+                column=column,
+            )
+        except HomeAssistantError:
+            await self.coordinator.async_request_refresh()
+            raise
+        if moved:
+            self.coordinator.note_local_move(key, column)
+        await self.coordinator.async_request_refresh()
+        if not moved:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="move_rejected",
+                translation_placeholders={"issue_key": key, "column": column},
+            )
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
         # Intentional no-op against Jira - see module docstring. Just

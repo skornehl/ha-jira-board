@@ -1,0 +1,29 @@
+{
+  "entity": {
+    "todo": {
+      "to_do": {
+        "default": "mdi:card-multiple-outline"
+      },
+      "in_progress": {
+        "default": "mdi:card-multiple-outline"
+      },
+      "in_review": {
+        "default": "mdi:card-multiple-outline"
+      },
+      "done": {
+        "default": "mdi:card-multiple-outline"
+      }
+    }
+  },
+  "services": {
+    "get_issue": {
+      "service": "mdi:card-search-outline"
+    },
+    "update_issue": {
+      "service": "mdi:card-text-outline"
+    },
+    "add_comment": {
+      "service": "mdi:comment-plus-outline"
+    }
+  }
+}

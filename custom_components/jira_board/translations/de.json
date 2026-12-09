@@ -3,10 +3,16 @@
     "step": {
       "user": {
         "title": "Jira Board einrichten",
+        "description": "Eine Jira-Cloud-Site mit deinem Atlassian-Konto verbinden.",
         "data": {
-          "base_url": "Jira-Basis-URL",
+          "base_url": "URL der Jira-Site",
           "email": "E-Mail",
           "api_token": "API-Token"
+        },
+        "data_description": {
+          "base_url": "Die Adresse deiner Jira-Cloud-Site, die auf .atlassian.net endet.",
+          "email": "Die E-Mail-Adresse deines Atlassian-Kontos.",
+          "api_token": "Ein klassischer API-Token dieses Kontos, angelegt auf id.atlassian.com unter Sicherheit > API-Token."
         }
       },
       "projects": {
@@ -14,6 +20,9 @@
         "description": "Welche Jira-Projekte soll das Board erfassen?",
         "data": {
           "projects": "Projekte"
+        },
+        "data_description": {
+          "projects": "Das Board zeigt die Vorgänge dieser Projekte."
         }
       },
       "default_project": {
@@ -21,44 +30,127 @@
         "description": "In welches Projekt sollen neue, direkt auf dem Board erstellte Karten fallen?",
         "data": {
           "default_project": "Standard-Projekt"
+        },
+        "data_description": {
+          "default_project": "Eine auf dem Board eingegebene Karte wird ein Vorgang in diesem Projekt, außer der Filter des Boards oder die Epic-Zeile nennt ein anderes."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neuer API-Token",
+        "description": "Jira hat den API-Token für {email} auf {base_url} abgelehnt. Gib einen neuen ein.",
+        "data": {
+          "api_token": "API-Token"
+        },
+        "data_description": {
+          "api_token": "Ein klassischer API-Token dieses Kontos, angelegt auf id.atlassian.com unter Sicherheit > API-Token."
+        }
+      },
+      "reconfigure": {
+        "title": "Jira Board neu konfigurieren",
+        "description": "Gib den API-Token erneut ein, zum Beispiel nachdem du ihn ersetzt hast. Eine andere Site oder ein anderes Konto braucht einen neuen Eintrag.",
+        "data": {
+          "base_url": "URL der Jira-Site",
+          "email": "E-Mail",
+          "api_token": "API-Token"
+        },
+        "data_description": {
+          "base_url": "Die Adresse deiner Jira-Cloud-Site, die auf .atlassian.net endet.",
+          "email": "Die E-Mail-Adresse deines Atlassian-Kontos.",
+          "api_token": "Ein klassischer API-Token dieses Kontos, angelegt auf id.atlassian.com unter Sicherheit > API-Token."
         }
       }
     },
     "error": {
       "invalid_auth": "Anmeldung fehlgeschlagen - E-Mail/Token prüfen",
       "cannot_connect": "Verbindung zu Jira fehlgeschlagen",
+      "unknown": "Unerwarteter Fehler, siehe Log",
       "no_projects_found": "Keine Jira-Projekte für diesen Account gefunden",
       "no_projects_selected": "Bitte mindestens ein Projekt auswählen"
     },
     "abort": {
-      "already_configured": "Dieser Jira-Account ist bereits eingerichtet"
+      "already_configured": "Dieser Jira-Account ist bereits eingerichtet",
+      "reauth_successful": "Der neue API-Token funktioniert.",
+      "reconfigure_successful": "Der Eintrag wurde aktualisiert.",
+      "wrong_account": "Diese Site und E-Mail sind ein anderes Konto als das des Eintrags. Lege dafür einen neuen Eintrag an."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Jira Board – Zugangsdaten",
-        "description": "API-Token leer lassen, um den bisherigen zu behalten.",
-        "data": {
-          "base_url": "Jira-Basis-URL",
-          "email": "E-Mail",
-          "api_token": "Neuer API-Token (optional)"
-        }
-      },
-      "projects": {
         "title": "Jira Board – Projekte ändern",
         "data": {
           "projects": "Projekte",
           "default_project": "Standard-Projekt"
+        },
+        "data_description": {
+          "projects": "Das Board zeigt die Vorgänge dieser Projekte.",
+          "default_project": "Hier landet eine auf dem Board eingegebene Karte; muss eines der Projekte oben sein."
         }
       }
     },
     "error": {
-      "invalid_auth": "Anmeldung fehlgeschlagen - E-Mail/Token prüfen",
-      "cannot_connect": "Verbindung zu Jira fehlgeschlagen",
-      "no_projects_found": "Keine Jira-Projekte für diesen Account gefunden",
       "no_projects_selected": "Bitte mindestens ein Projekt auswählen",
       "default_not_in_projects": "Das Standard-Projekt muss eines der ausgewählten Projekte sein"
+    },
+    "abort": {
+      "invalid_auth": "Jira hat die Anmeldung abgelehnt. Konfiguriere den Eintrag zuerst mit einem neuen API-Token neu.",
+      "cannot_connect": "Verbindung zu Jira fehlgeschlagen",
+      "unknown": "Unerwarteter Fehler, siehe Log",
+      "no_projects_found": "Keine Jira-Projekte für diesen Account gefunden"
+    }
+  },
+  "entity": {
+    "todo": {
+      "to_do": {
+        "name": "To Do"
+      },
+      "in_progress": {
+        "name": "In Progress"
+      },
+      "in_review": {
+        "name": "In Review"
+      },
+      "done": {
+        "name": "Done"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Jira hat den API-Token abgelehnt."
+    },
+    "search_failed": {
+      "message": "Die Suche in Jira ist fehlgeschlagen: {error}"
+    },
+    "cannot_connect": {
+      "message": "Verbindung zu Jira fehlgeschlagen: {error}"
+    },
+    "invalid_board_entity": {
+      "message": "{entity_id} ist keine Spalte eines Jira Boards."
+    },
+    "not_loaded": {
+      "message": "Es ist kein Jira Board geladen."
+    },
+    "invalid_issue_key": {
+      "message": "„{issue_key}“ ist kein Jira-Vorgangsschlüssel wie HA-42."
+    },
+    "get_issue_failed": {
+      "message": "{issue_key} konnte nicht geladen werden: {error}"
+    },
+    "update_issue_failed": {
+      "message": "{issue_key} konnte nicht geändert werden: {error}"
+    },
+    "add_comment_failed": {
+      "message": "{issue_key} konnte nicht kommentiert werden: {error}"
+    },
+    "create_failed": {
+      "message": "Der Vorgang „{summary}“ konnte in {project} nicht angelegt werden: {error}"
+    },
+    "move_failed": {
+      "message": "{issue_key} konnte nicht nach {column} verschoben werden: {error}"
+    },
+    "move_rejected": {
+      "message": "Der Jira-Workflow erlaubt nicht, {issue_key} nach {column} zu verschieben."
     }
   }
 }

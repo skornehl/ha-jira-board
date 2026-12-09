@@ -1,0 +1,21 @@
+[tool.pytest.ini_options]
+# The tests need pytest-homeassistant-custom-component (it brings
+# pytest-asyncio and pytest-cov).
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["custom_components.jira_board"]
+
+[tool.mypy]
+# mypy --strict for the integration (quality scale rule strict-typing); CI runs
+# it against the oldest supported Home Assistant, see validate.yml.
+files = ["custom_components/jira_board"]
+explicit_package_bases = true
+strict = true
+warn_unreachable = true
+local_partial_types = true
+enable_error_code = ["ignore-without-code", "redundant-self", "truthy-iterable"]
