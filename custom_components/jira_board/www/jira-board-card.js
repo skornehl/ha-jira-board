@@ -803,8 +803,8 @@ class JiraBoardCard extends HTMLElement {
   }
 
   _formatDueDate(dueDate) {
-    const [y, m, d] = dueDate.split("-");
-    return `${d}.${m}.`;
+    const [y, m, d] = String(dueDate).split("-");
+    return this._escapeHtml(`${d}.${m}.`);
   }
 
   // A stable color per Epic key, hashed rather than assigned - there's no
@@ -839,7 +839,7 @@ class JiraBoardCard extends HTMLElement {
     const current = this._projectFilter;
     this._projectSelectEl.innerHTML =
       `<option value="__all__">Alle</option>` +
-      projects.map((p) => `<option value="${p}">${p}</option>`).join("");
+      projects.map((p) => `<option value="${this._escapeHtml(p)}">${this._escapeHtml(p)}</option>`).join("");
     // Keep the selection even if it briefly isn't in the freshly-seen set
     // (e.g. a project with 0 open issues right now, or a config default
     // that just hasn't shown up in data yet).
@@ -1050,7 +1050,7 @@ class JiraBoardCard extends HTMLElement {
     columnEl.className = "column";
     columnEl.innerHTML = `
       <div class="column-header">
-        <span>${col.title || col.entity}</span>
+        <span>${this._escapeHtml(col.title || col.entity)}</span>
         <span class="count">${items.length}</span>
       </div>
       <div class="column-body"></div>
@@ -1128,10 +1128,10 @@ class JiraBoardCard extends HTMLElement {
         : "";
       el.innerHTML = item.key
         ? `<div class="card-top">` +
-          `<span class="card-top-left">${priorityHtml}<div class="card-key">${item.key}</div></span>` +
+          `<span class="card-top-left">${priorityHtml}<div class="card-key">${this._escapeHtml(item.key)}</div></span>` +
           `${avatarHtml}</div>` +
-          `<div class="card-text">${item.text}${dueHtml}</div>${labelsHtml}`
-        : `<div>${item.text}</div>`;
+          `<div class="card-text">${this._escapeHtml(item.text)}${dueHtml}</div>${labelsHtml}`
+        : `<div>${this._escapeHtml(item.text)}</div>`;
       // A stable accent color per Epic (hashed from its key, not a
       // hardcoded palette lookup - no Epic-to-color mapping exists in
       // Jira to fetch, this is purely a client-side visual aid) so a
@@ -1170,10 +1170,80 @@ class JiraBoardCard extends HTMLElement {
 
   // ---- details popup ---------------------------------------------------
 
+  // Escapes for both text and attribute values (quotes included), so a
+  // summary like `" onfocus="…` can't break out of value="…".
   _escapeHtml(str) {
-    const div = document.createElement("div");
-    div.textContent = str ?? "";
-    return div.innerHTML;
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // Only http(s) links; anything else (javascript:, data:, …) becomes "#".
+  _safeUrl(url) {
+    try {
+      const parsed = new URL(String(url ?? ""), window.location.href);
+      return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "#";
+    } catch (err) {
+      return "#";
+    }
+  }
+
+  // Parses HTML without running it: a DOMParser document has no scripts
+  // and loads no images, unlike innerHTML on a detached element.
+  _parseHtml(html) {
+    return new DOMParser().parseFromString(String(html ?? ""), "text/html").body;
+  }
+
+  // Jira's rendered description and comment HTML, reduced to an allowlist
+  // of formatting tags. Everything else is dropped or unwrapped, all
+  // attributes go except a checked href/src, so issue content can't run
+  // script in the dashboard.
+  _sanitizeHtml(html) {
+    const allowed = new Set([
+      "P", "BR", "STRONG", "B", "EM", "I", "U", "S", "DEL", "INS", "SUB", "SUP",
+      "CODE", "PRE", "BLOCKQUOTE", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "H5",
+      "H6", "HR", "A", "SPAN", "DIV", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "IMG",
+    ]);
+    const dropped = new Set([
+      "SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG", "MATH", "TEMPLATE",
+      "NOSCRIPT", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "LINK", "META", "BASE",
+    ]);
+    const clean = (node) => {
+      for (const child of [...node.childNodes]) {
+        if (child.nodeType === Node.TEXT_NODE) continue;
+        if (child.nodeType !== Node.ELEMENT_NODE || dropped.has(child.tagName)) {
+          child.remove();
+          continue;
+        }
+        clean(child);
+        if (!allowed.has(child.tagName)) {
+          child.replaceWith(...child.childNodes);
+          continue;
+        }
+        for (const attr of [...child.attributes]) {
+          const keep =
+            (child.tagName === "A" && attr.name === "href") ||
+            (child.tagName === "IMG" && (attr.name === "src" || attr.name === "alt"));
+          if (!keep) child.removeAttribute(attr.name);
+        }
+        if (child.tagName === "A") {
+          child.setAttribute("href", this._safeUrl(child.getAttribute("href")));
+          child.setAttribute("target", "_blank");
+          child.setAttribute("rel", "noopener noreferrer");
+        }
+        if (child.tagName === "IMG") {
+          const src = this._safeUrl(child.getAttribute("src"));
+          if (src === "#") child.remove();
+          else child.setAttribute("src", src);
+        }
+      }
+    };
+    const body = this._parseHtml(html);
+    clean(body);
+    return body.innerHTML;
   }
 
   async _openDetails(item, entityId) {
@@ -1229,8 +1299,7 @@ class JiraBoardCard extends HTMLElement {
   // that doesn't offer rich-text editing in the first place; see
   // _renderModalEdit for how this bounds what actually gets saved back.
   _htmlToPlainText(html) {
-    const div = document.createElement("div");
-    div.innerHTML = html;
+    const div = this._parseHtml(html);
     div.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
     div.querySelectorAll("p, li, h1, h2, h3, h4, blockquote").forEach((el) => el.append("\n"));
     return div.textContent.replace(/\n{3,}/g, "\n\n").trim();
@@ -1260,11 +1329,10 @@ class JiraBoardCard extends HTMLElement {
       ? `<img class="card-priority" src="${esc(data.priority_icon)}" alt="" onerror="this.remove()" /> `
       : "";
     const labels = (data.labels || []).map((l) => `<span>${esc(l)}</span>`).join("");
-    // description_html comes straight from Jira's own `renderedFields`
-    // (expand=renderedFields on the get_issue call) - already-rendered
-    // HTML from Jira's own renderer, inserted as-is rather than
-    // re-escaped; everything else on this card is free-text/user input
-    // and goes through esc() above.
+    // description_html comes from Jira's `renderedFields` (expand=renderedFields
+    // on the get_issue call). It is HTML, so it goes through _sanitizeHtml
+    // rather than esc(); everything else on this card goes through esc().
+    const descriptionHtml = data.description_html ? this._sanitizeHtml(data.description_html) : "";
     this._modalBodyEl.innerHTML = `
       <div class="modal-key">${esc(data.key)}${data.issue_type ? " · " + esc(data.issue_type) : ""}</div>
       <div class="modal-title-row">
@@ -1282,8 +1350,8 @@ class JiraBoardCard extends HTMLElement {
         <div><span class="label">Aktualisiert</span>${fmtDate(data.updated)}</div>
       </div>
       ${labels ? `<div class="modal-labels">${labels}</div>` : ""}
-      <div class="modal-description">${data.description_html || "<em>Keine Beschreibung</em>"}</div>
-      <a class="modal-link" href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">In Jira öffnen ↗</a>
+      <div class="modal-description">${descriptionHtml || "<em>Keine Beschreibung</em>"}</div>
+      <a class="modal-link" href="${esc(this._safeUrl(data.url))}" target="_blank" rel="noopener noreferrer">In Jira öffnen ↗</a>
       <div class="modal-comment">
         <label class="modal-edit-label">Kommentare</label>
         ${this._renderCommentList(data.comments, fmtDate)}
@@ -1338,7 +1406,7 @@ class JiraBoardCard extends HTMLElement {
           (c) => `
         <div class="modal-comment-item">
           <div class="modal-comment-meta">${this._escapeHtml(c.author || "?")} · ${fmtDate(c.created)}</div>
-          <div class="modal-comment-body">${c.body_html || ""}</div>
+          <div class="modal-comment-body">${this._sanitizeHtml(c.body_html || "")}</div>
         </div>`
         )
         .join("") +
