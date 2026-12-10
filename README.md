@@ -5,6 +5,7 @@
 [![Home Assistant 2026.1+](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-jira-board/validate.yml?branch=master&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-jira-board/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/skornehl/ha-jira-board?style=for-the-badge&color=9333EA)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-yellow?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/skornehl)
 
 [Jira](https://www.atlassian.com/software/jira) is Atlassian's issue and
 project tracker. This integration connects a **Jira Cloud** site (the
@@ -468,3 +469,7 @@ currently a fork-it-yourself change, not a config option.
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Support
+
+If this saves you time, you can [buy me a coffee](https://buymeacoffee.com/skornehl).
