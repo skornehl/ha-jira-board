@@ -1,6 +1,6 @@
 # Jira Board for Home Assistant
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Marketplace: custom repository](https://img.shields.io/badge/Marketplace-Custom-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
 [![Release](https://img.shields.io/github/v/release/skornehl/ha-jira-board?style=for-the-badge&color=6366F1)](https://github.com/skornehl/ha-jira-board/releases)
 [![Home Assistant 2026.1+](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-jira-board/validate.yml?branch=master&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-jira-board/actions/workflows/validate.yml)
@@ -33,12 +33,18 @@ for browser use - no manual Lovelace resource needed there.
   `In Review`, or a morning summary of what's still open (see
   [Examples](#examples)).
 
-## Installation (HACS)
+## Installation
 
-1. HACS → the three-dot menu (top right) → **Custom repositories**
-2. Add this repository's URL, category **Integration**
-3. Install "Jira Board", then restart Home Assistant
-4. Settings → Devices & Services → **Add Integration** → search "Jira Board"
+1. Add the repository and install "Jira Board":
+   - **Home Assistant 2026.11 and later (Marketplace):** Settings →
+     Marketplace → **Add from link**, enter `skornehl/ha-jira-board`, select
+     **Add**, then open the repository and select **Install**. Repositories
+     added from a link need a GitHub connection, also for finding updates.
+   - **Before 2026.11 (HACS):** HACS → the three-dot menu (top right) →
+     **Custom repositories**, add this repository's URL, category
+     **Integration**, then install it
+2. Restart Home Assistant if it asks for it (always with HACS)
+3. Settings → Devices & Services → **Add Integration** → search "Jira Board"
 
 ### "Configuration error" in the Companion App
 
@@ -46,8 +52,8 @@ The auto-registration above uses `add_extra_js_url`, which loads fine in a
 browser but has been observed *not* loading in the iOS/Android Companion
 App's WebView, showing a bare "Configuration error" with no further detail
 on the card instead. If that happens, add the card as an explicit Lovelace
-resource once (this is the same mechanism every other bundled/HACS card in
-a Home Assistant install typically uses, and works reliably everywhere
+resource once (this is the same mechanism every other bundled or Marketplace
+card in a Home Assistant install typically uses, and works reliably everywhere
 including the Companion App):
 
 Settings → Dashboards → ⋮ (top right) → **Resources** → **Add Resource**
@@ -460,8 +466,8 @@ currently a fork-it-yourself change, not a config option.
    you added it, the dashboard resource `/jira_board_static/jira-board-card.js`
    (Settings → Dashboards → ⋮ → Resources).
 2. Settings → Devices & Services → Jira Board → ⋮ → **Delete**.
-3. Uninstall it in HACS and restart Home Assistant (until then the card's
-   file is still served).
+3. Uninstall it in the Marketplace (or in HACS) and restart Home Assistant
+   (until then the card's file is still served).
 4. Revoke the API token at
    <https://id.atlassian.com/manage-profile/security/api-tokens> if you don't
    use it elsewhere.
