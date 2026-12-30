@@ -47,9 +47,11 @@ jobs:
             phcc: "0.13.308"
             python: "3.13"
           # Newest pytest-homeassistant-custom-component release when this was set.
+          # It patches habluetooth.util.recover_adapter, which 10 no longer has.
           - ha: "2026.10.4"
             phcc: "0.13.375"
             python: "3.14"
+            pins: "'habluetooth<10'"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -57,7 +59,7 @@ jobs:
           python-version: ${{ matrix.python }}
       # Each pytest-homeassistant-custom-component release pins one Home
       # Assistant version; it brings pytest-cov.
-      - run: pip install "pytest-homeassistant-custom-component==${{ matrix.phcc }}"
+      - run: pip install "pytest-homeassistant-custom-component==${{ matrix.phcc }}" ${{ matrix.pins }}
       # The quality scale asks for more than 95 % (test-coverage) and 100 %
       # for the config flow (config-flow-test-coverage).
       - run: >-
